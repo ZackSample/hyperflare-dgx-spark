@@ -1,0 +1,444 @@
+[
+  {
+    "name": "dsv41-tp2-warm-d4",
+    "url": "http://127.0.0.1:8888",
+    "model": "DeepSeek-V4.1-Flash",
+    "backend": "flare",
+    "single_stream": {
+      "runs": [
+        {
+          "prompt_id": "code_kernel",
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.32476816297275946,
+          "e2e_s": 4.563953366014175,
+          "decode_s": 4.2383871000492945,
+          "prompt_tokens": 71,
+          "completion_tokens": 256,
+          "chunk_tokens": 252,
+          "reasoning_chunks": 252,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 60.16439602627005,
+          "e2e_tok_s": 56.09172124902139,
+          "sample_text": "The user wants a concise Python function for 128-point orthonormal WHT using NumPy, plus 4 bullet points explaining O(N "
+        },
+        {
+          "prompt_id": "systems_reasoning",
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.35032009897986427,
+          "e2e_s": 5.85532048199093,
+          "decode_s": 5.503473250020761,
+          "prompt_tokens": 88,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 46.33437620488807,
+          "e2e_tok_s": 43.7209202788085,
+          "sample_text": "We need answer. Need parse question. They ask compare TP=2 over 200 Gbps RoCE RDMA vs single-node TP=1 for 288-expert sp"
+        },
+        {
+          "prompt_id": "math_structured",
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.38734951097285375,
+          "e2e_s": 5.6948819469544105,
+          "decode_s": 5.305693186994176,
+          "prompt_tokens": 103,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 48.06158045947331,
+          "e2e_tok_s": 44.95264386242586,
+          "sample_text": "We need answer. Need derive exact memory bandwidth bound for decoding 1 token of MoE layer with params. Need show every "
+        }
+      ],
+      "success_count": 3,
+      "total_count": 3,
+      "mean_ttft_ms": 354.1459243084925,
+      "p50_ttft_ms": 350.32009897986427,
+      "mean_decode_tok_s": 51.52011756354381,
+      "mean_e2e_tok_s": 48.25509513008525,
+      "metrics_delta": {
+        "backend": "flare",
+        "deltas": {
+          "prefill_tokens": 262.0,
+          "generated_tokens": 768.0,
+          "cache_lookups": 3.0,
+          "cache_hits": 0.0,
+          "cache_lookup_tokens": 262.0,
+          "cache_reused_tokens": 0.0,
+          "host_cache_hits": 0.0,
+          "host_cache_reused_tokens": 0.0,
+          "draft_accepted_tokens": 503.0,
+          "draft_proposed_tokens": 861.0,
+          "draft_rounds": 260.0,
+          "requests_completed": 3.0,
+          "requests_failed": 0.0,
+          "engram_gathers": 536.0,
+          "engram_gather_ns": 574906681.0,
+          "engram_cache_hits": 9579.0,
+          "engram_cache_misses": 23573.0,
+          "engram_disk_reads": 47280.0,
+          "engram_disk_bytes": 193691648.0
+        },
+        "gauges": {
+          "kv_cache_usage_ratio": 0.0,
+          "engram_row_cache_bytes": 1073741184.0
+        },
+        "derived": {
+          "draft_accept_rate": 0.5842044134727061,
+          "mean_accepted_per_round": 1.9346153846153846,
+          "prefix_cache_reuse_ratio": 0.0,
+          "engram_avg_gather_us": 1072.5870914179106
+        }
+      }
+    },
+    "prefix_cache": {
+      "target_prefix_tokens": 2048,
+      "turns": [
+        {
+          "turn": "turn1_cold",
+          "ok": true,
+          "error": null,
+          "ttft_s": 2.3995787779567763,
+          "e2e_s": 4.050924426992424,
+          "decode_s": 1.6497858749935403,
+          "prompt_tokens": 3518,
+          "completion_tokens": 96,
+          "chunk_tokens": 96,
+          "reasoning_chunks": 96,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 57.583230308825364,
+          "e2e_tok_s": 23.6982944831865,
+          "sample_text": "We need answer summarize sections 1-3 two sentences. Need extract relevant: Node-01 cap145 MiB QP1001 MTU4096 Hadamard12",
+          "metrics_delta": {
+            "backend": "flare",
+            "deltas": {
+              "prefill_tokens": 3518.0,
+              "generated_tokens": 96.0,
+              "cache_lookups": 1.0,
+              "cache_hits": 0.0,
+              "cache_lookup_tokens": 3518.0,
+              "cache_reused_tokens": 0.0,
+              "host_cache_hits": 0.0,
+              "host_cache_reused_tokens": 0.0,
+              "draft_accepted_tokens": 68.0,
+              "draft_proposed_tokens": 103.0,
+              "draft_rounds": 27.0,
+              "requests_completed": 1.0,
+              "requests_failed": 0.0,
+              "engram_gathers": 58.0,
+              "engram_gather_ns": 154229854.0,
+              "engram_cache_hits": 1761.0,
+              "engram_cache_misses": 25679.0,
+              "engram_disk_reads": 50206.0,
+              "engram_disk_bytes": 208764928.0
+            },
+            "gauges": {
+              "kv_cache_usage_ratio": 0.0,
+              "engram_row_cache_bytes": 1073741184.0
+            },
+            "derived": {
+              "draft_accept_rate": 0.6601941747572816,
+              "mean_accepted_per_round": 2.5185185185185186,
+              "prefix_cache_reuse_ratio": 0.0,
+              "engram_avg_gather_us": 2659.1354137931035
+            }
+          }
+        },
+        {
+          "turn": "turn2_warm",
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.2856362730381079,
+          "e2e_s": 1.7827253910363652,
+          "decode_s": 1.4948739149840549,
+          "prompt_tokens": 3572,
+          "completion_tokens": 96,
+          "chunk_tokens": 96,
+          "reasoning_chunks": 96,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 63.550510212102616,
+          "e2e_tok_s": 53.850133331074396,
+          "sample_text": "We need answer. Need summarize sections 0004-0006 in two sentences. Need note perhaps pattern. Sections 0004-0006: Node-",
+          "metrics_delta": {
+            "backend": "flare",
+            "deltas": {
+              "prefill_tokens": 56.0,
+              "generated_tokens": 96.0,
+              "cache_lookups": 1.0,
+              "cache_hits": 1.0,
+              "cache_lookup_tokens": 3572.0,
+              "cache_reused_tokens": 3516.0,
+              "host_cache_hits": 0.0,
+              "host_cache_reused_tokens": 0.0,
+              "draft_accepted_tokens": 70.0,
+              "draft_proposed_tokens": 96.0,
+              "draft_rounds": 24.0,
+              "requests_completed": 1.0,
+              "requests_failed": 0.0,
+              "engram_gathers": 54.0,
+              "engram_gather_ns": 52439161.0,
+              "engram_cache_hits": 1856.0,
+              "engram_cache_misses": 2344.0,
+              "engram_disk_reads": 4688.0,
+              "engram_disk_bytes": 19202048.0
+            },
+            "gauges": {
+              "kv_cache_usage_ratio": 0.0,
+              "engram_row_cache_bytes": 1073741184.0
+            },
+            "derived": {
+              "draft_accept_rate": 0.7291666666666666,
+              "mean_accepted_per_round": 2.9166666666666665,
+              "prefix_cache_reuse_ratio": 0.9843225083986562,
+              "engram_avg_gather_us": 971.0955740740741
+            }
+          }
+        },
+        {
+          "turn": "turn3_warm",
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.2965601760079153,
+          "e2e_s": 1.9218585129710846,
+          "decode_s": 1.595800414972473,
+          "prompt_tokens": 3630,
+          "completion_tokens": 88,
+          "chunk_tokens": 86,
+          "reasoning_chunks": 55,
+          "content_chunks": 31,
+          "finish_reason": "stop",
+          "decode_tok_s": 54.518095861944445,
+          "e2e_tok_s": 45.78901069254936,
+          "sample_text": "We need answer exact CRC32C hex for sections 1 and 2. Section 0001 CRC32C=0x9e3779b1. Section 0002 CRC32C=0x3c6ef362. Ne",
+          "metrics_delta": {
+            "backend": "flare",
+            "deltas": {
+              "prefill_tokens": 60.0,
+              "generated_tokens": 88.0,
+              "cache_lookups": 1.0,
+              "cache_hits": 1.0,
+              "cache_lookup_tokens": 3630.0,
+              "cache_reused_tokens": 3570.0,
+              "host_cache_hits": 0.0,
+              "host_cache_reused_tokens": 0.0,
+              "draft_accepted_tokens": 58.0,
+              "draft_proposed_tokens": 74.0,
+              "draft_rounds": 30.0,
+              "requests_completed": 1.0,
+              "requests_failed": 0.0,
+              "engram_gathers": 66.0,
+              "engram_gather_ns": 88440943.0,
+              "engram_cache_hits": 1856.0,
+              "engram_cache_misses": 2040.0,
+              "engram_disk_reads": 4126.0,
+              "engram_disk_bytes": 16900096.0
+            },
+            "gauges": {
+              "kv_cache_usage_ratio": 0.0,
+              "engram_row_cache_bytes": 1073741184.0
+            },
+            "derived": {
+              "draft_accept_rate": 0.7837837837837838,
+              "mean_accepted_per_round": 1.9333333333333333,
+              "prefix_cache_reuse_ratio": 0.9834710743801653,
+              "engram_avg_gather_us": 1340.0142878787879
+            }
+          }
+        }
+      ],
+      "cold_ttft_ms": 2399.5787779567763,
+      "warm_ttft_ms": 291.0982245230116,
+      "ttft_speedup": 8.243192763846924,
+      "metrics_delta": {
+        "backend": "flare",
+        "deltas": {
+          "prefill_tokens": 3634.0,
+          "generated_tokens": 280.0,
+          "cache_lookups": 3.0,
+          "cache_hits": 2.0,
+          "cache_lookup_tokens": 10720.0,
+          "cache_reused_tokens": 7086.0,
+          "host_cache_hits": 0.0,
+          "host_cache_reused_tokens": 0.0,
+          "draft_accepted_tokens": 196.0,
+          "draft_proposed_tokens": 273.0,
+          "draft_rounds": 81.0,
+          "requests_completed": 3.0,
+          "requests_failed": 0.0,
+          "engram_gathers": 178.0,
+          "engram_gather_ns": 295109958.0,
+          "engram_cache_hits": 5473.0,
+          "engram_cache_misses": 30063.0,
+          "engram_disk_reads": 59020.0,
+          "engram_disk_bytes": 244867072.0
+        },
+        "gauges": {
+          "kv_cache_usage_ratio": 0.0,
+          "engram_row_cache_bytes": 1073741184.0
+        },
+        "derived": {
+          "draft_accept_rate": 0.717948717948718,
+          "mean_accepted_per_round": 2.419753086419753,
+          "prefix_cache_reuse_ratio": 0.6610074626865672,
+          "engram_avg_gather_us": 1657.9211123595505
+        }
+      }
+    },
+    "concurrent": {
+      "concurrency": 4,
+      "wall_s": 11.210687724000309,
+      "success_count": 4,
+      "total_completion_tokens": 1024,
+      "aggregate_tok_s": 91.34140787882068,
+      "mean_lane_decode_tok_s": 25.47581126909595,
+      "p50_ttft_ms": 670.356653019553,
+      "p95_ttft_ms": 754.3463926092954,
+      "p50_e2e_s": 10.92100006149849,
+      "p95_e2e_s": 11.202281354373554,
+      "lanes": [
+        {
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.5722430989844725,
+          "e2e_s": 11.158458818972576,
+          "decode_s": 10.54027842299547,
+          "prompt_tokens": 75,
+          "completion_tokens": 256,
+          "chunk_tokens": 248,
+          "reasoning_chunks": 248,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 24.192909310979175,
+          "e2e_tok_s": 22.942236392424253,
+          "sample_text": "The user is asking for a technical checklist for debugging a specific CUDA issue. This is a legitimate technical questio"
+        },
+        {
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.6369878890109248,
+          "e2e_s": 10.683541304024402,
+          "decode_s": 9.964786252006888,
+          "prompt_tokens": 75,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 25.59011237683533,
+          "e2e_tok_s": 23.962092036239603,
+          "sample_text": "We need answer. Need parse. User asks: \"[Lane 1] Provide a detailed technical checklist of 7 steps for debugging CUDA wa"
+        },
+        {
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.7037254170281813,
+          "e2e_s": 11.210014742973726,
+          "decode_s": 10.503951672988478,
+          "prompt_tokens": 75,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 24.276577800309887,
+          "e2e_tok_s": 22.83672286519133,
+          "sample_text": "We need answer. Need infer context? Lane 2 maybe benchmark style? User asks detailed technical checklist of 8 steps for "
+        },
+        {
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.7632795059471391,
+          "e2e_s": 10.00539729197044,
+          "decode_s": 9.158283501048572,
+          "prompt_tokens": 75,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 27.843645588259406,
+          "e2e_tok_s": 25.586190386007548,
+          "sample_text": "We need answer. Need parse. User asks \" [Lane 3] Provide a detailed technical checklist of 9 steps for debugging CUDA wa"
+        }
+      ],
+      "metrics_delta": {
+        "backend": "flare",
+        "deltas": {
+          "prefill_tokens": 300.0,
+          "generated_tokens": 1024.0,
+          "cache_lookups": 4.0,
+          "cache_hits": 0.0,
+          "cache_lookup_tokens": 300.0,
+          "cache_reused_tokens": 0.0,
+          "host_cache_hits": 0.0,
+          "host_cache_reused_tokens": 0.0,
+          "draft_accepted_tokens": 596.0,
+          "draft_proposed_tokens": 915.0,
+          "draft_rounds": 392.0,
+          "requests_completed": 4.0,
+          "requests_failed": 0.0,
+          "engram_gathers": 236.0,
+          "engram_gather_ns": 383789370.0,
+          "engram_cache_hits": 12176.0,
+          "engram_cache_misses": 23176.0,
+          "engram_disk_reads": 46386.0,
+          "engram_disk_bytes": 190042112.0
+        },
+        "gauges": {
+          "kv_cache_usage_ratio": 0.0,
+          "engram_row_cache_bytes": 1073741184.0
+        },
+        "derived": {
+          "draft_accept_rate": 0.6513661202185792,
+          "mean_accepted_per_round": 1.5204081632653061,
+          "prefix_cache_reuse_ratio": 0.0,
+          "engram_avg_gather_us": 1626.2261440677967
+        }
+      }
+    },
+    "metrics_total": {
+      "backend": "flare",
+      "deltas": {
+        "prefill_tokens": 4196.0,
+        "generated_tokens": 2072.0,
+        "cache_lookups": 10.0,
+        "cache_hits": 2.0,
+        "cache_lookup_tokens": 11282.0,
+        "cache_reused_tokens": 7086.0,
+        "host_cache_hits": 0.0,
+        "host_cache_reused_tokens": 0.0,
+        "draft_accepted_tokens": 1295.0,
+        "draft_proposed_tokens": 2049.0,
+        "draft_rounds": 733.0,
+        "requests_completed": 10.0,
+        "requests_failed": 0.0,
+        "engram_gathers": 950.0,
+        "engram_gather_ns": 1253806009.0,
+        "engram_cache_hits": 27228.0,
+        "engram_cache_misses": 76812.0,
+        "engram_disk_reads": 152686.0,
+        "engram_disk_bytes": 628600832.0
+      },
+      "gauges": {
+        "kv_cache_usage_ratio": 0.0,
+        "engram_row_cache_bytes": 1073741184.0
+      },
+      "derived": {
+        "draft_accept_rate": 0.632015617374329,
+        "mean_accepted_per_round": 1.766712141882674,
+        "prefix_cache_reuse_ratio": 0.6280801276369438,
+        "engram_avg_gather_us": 1319.7957989473684
+      }
+    }
+  }
+]

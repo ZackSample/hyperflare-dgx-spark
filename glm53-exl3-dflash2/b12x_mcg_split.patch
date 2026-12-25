@@ -1,0 +1,1351 @@
+--- a/flashinfer/experimental/b12x/moe/_shared/execution.py
++++ b/flashinfer/experimental/b12x/moe/_shared/execution.py
+@@ -332,6 +332,7 @@
+     scale_layouts: frozenset[PreparedScaleLayout]
+     storage_policy: WeightStoragePolicy
+     trellis_bits: int | float | None = None
++    fc2_trellis_bits: int | float | None = None
+     trellis_tile_config: tuple[int, int, int, int] | None = None
+     intermediate_hadamard: bool = False
+     # Trellis declarations used by preparation and private kernel planning.
+@@ -398,13 +399,32 @@
+                     f"trellismx declares the procedural NPK codebook; got {codebook!r}"
+                 )
+             _validate_trellis_codebook_bits(codebook, bits)
+-            if _is_half_bit_trellis(bits) and self.quant_modes != frozenset({"w4a16"}):
++            fc2_bits: int | float | None = None
++            if self.fc2_trellis_bits is not None:
++                fc2_bits = _normalize_trellis_bits(self.fc2_trellis_bits)
++                _validate_trellis_codebook_bits(codebook, fc2_bits)
++                if fc2_bits == bits:
++                    fc2_bits = None
++                else:
++                    if trellismx:
++                        raise ValueError("trellismx does not support split fc2_trellis_bits")
++                    if self.quant_modes != frozenset({"w4a16"}):
++                        raise ValueError(
++                            f"split fc2_trellis_bits={fc2_bits} requires W4A16-only quant_modes, "
++                            f"got {sorted(self.quant_modes)!r}"
++                        )
++                    if self.intermediate_hadamard:
++                        raise ValueError(
++                            "split fc2_trellis_bits is incompatible with intermediate_hadamard"
++                        )
++            if (
++                _is_half_bit_trellis(bits)
++                or (fc2_bits is not None and _is_half_bit_trellis(fc2_bits))
++            ) and self.quant_modes != frozenset({"w4a16"}):
+                 raise ValueError(
+                     f"half-bit Trellis rate {bits} bpw requires W4A16-only quant_modes, "
+                     f"got {sorted(self.quant_modes)!r}"
+                 )
+-            if codebook == "mcg" and bits == 2:
+-                raise ValueError("MCG Trellis weights require trellis_bits>=3")
+             object.__setattr__(self, "trellis_codebook", codebook)
+             default_tile_config = (
+                 (64, 256, 64, 256)
+@@ -420,6 +440,7 @@
+                     "trellis_tile_config must contain four positive multiples of 16"
+                 )
+             object.__setattr__(self, "trellis_bits", bits)
++            object.__setattr__(self, "fc2_trellis_bits", fc2_bits)
+             object.__setattr__(self, "trellis_tile_config", tile_config)
+             granularity = (
+                 "uniform"
+@@ -431,6 +452,11 @@
+                 if self.trellis_pair_kinds is None
+                 else frozenset(str(kind).upper() for kind in self.trellis_pair_kinds)
+             )
++            if fc2_bits is not None and granularity != "uniform":
++                raise ValueError(
++                    f"split fc2_trellis_bits={fc2_bits} requires uniform rate "
++                    f"granularity, got {granularity!r}"
++                )
+             if _is_half_bit_trellis(bits) and granularity != "uniform":
+                 raise ValueError(
+                     f"half-bit Trellis rate {bits} bpw requires uniform rate "
+@@ -537,6 +563,7 @@
+             object.__setattr__(self, "intermediate_hadamard_blocks", blocks)
+         elif (
+             self.trellis_bits is not None
++            or self.fc2_trellis_bits is not None
+             or self.trellis_tile_config is not None
+             or self.intermediate_hadamard
+             or self.trellis_codebook is not None
+@@ -885,6 +912,7 @@
+     intermediate_size: int,
+     w4a16_layout: PreparedWeightLayout | str | None = None,
+     trellis_bits: int | float | None = None,
++    fc2_trellis_bits: int | float | None = None,
+     trellis_tile_config: tuple[int, int, int, int] | None = None,
+     intermediate_hadamard: bool | None = None,
+     trellis_codebook: str | None = None,
+@@ -1261,6 +1289,7 @@
+         scale_layouts=frozenset(scale_layouts),
+         storage_policy=storage_policy,
+         trellis_bits=trellis_bits,
++        fc2_trellis_bits=fc2_trellis_bits,
+         trellis_tile_config=trellis_tile_config,
+         intermediate_hadamard=intermediate_hadamard,
+         trellis_codebook=trellis_codebook,
+--- a/flashinfer/experimental/b12x/moe/_shared/kernels/w4a16/kernel/execution.py
++++ b/flashinfer/experimental/b12x/moe/_shared/kernels/w4a16/kernel/execution.py
+@@ -674,6 +674,7 @@
+     if weight_layout == "trellis_t256" and prepared_trellis is None:
+         raise ValueError("prepared trellis_t256 weights require a trellis annex")
+     raw_trellis_bits = getattr(prepared, "trellis_bits", 3)
++    raw_fc2_trellis_bits = getattr(prepared, "fc2_trellis_bits", raw_trellis_bits)
+     intermediate_hadamard = bool(getattr(prepared, "intermediate_hadamard", False))
+     trellis_codebook = str(
+         getattr(prepared, "trellis_codebook", None) or LUT_E4M3
+@@ -689,6 +690,7 @@
+     if (fc1_trellis_pair_kind is None) != (fc2_trellis_pair_kind is None):
+         raise ValueError("prepared trellis pair weights have incomplete pair metadata")
+     trellis_bits: int | float = 3
++    fc2_trellis_bits: int | float = 3
+     if weight_layout == "trellis_t256":
+         try:
+             trellis_bits = normalize_trellis_bits(
+@@ -699,6 +701,15 @@
+                 f"prepared trellis_t256 bitrate must be in {_TRELLIS256_BITS}, "
+                 f"got {raw_trellis_bits!r}"
+             ) from exc
++        try:
++            fc2_trellis_bits = normalize_trellis_bits(
++                raw_fc2_trellis_bits, allowed=_TRELLIS256_BITS
++            )
++        except ValueError as exc:
++            raise ValueError(
++                f"prepared trellis_t256 fc2 bitrate must be in {_TRELLIS256_BITS}, "
++                f"got {raw_fc2_trellis_bits!r}"
++            ) from exc
+         if trellis_codebook not in _TRELLIS256_CODEBOOKS:
+             raise NotImplementedError(
+                 "trellis_t256 execution has no decoder for codebook "
+@@ -1362,6 +1373,9 @@
+             scale_format=scale_format,
+             w13_layout=w13_layout,
+             trellis_bits=trellis_bits,
++            fc2_trellis_bits=(
++                None if fc2_trellis_bits == trellis_bits else fc2_trellis_bits
++            ),
+             trellis_codebook=trellis_codebook,
+             trellis_weight_scale_row_rotation=trellis_weight_scale_row_rotation,
+             fc1_trellis_pair_kind=fc1_trellis_pair_kind,
+@@ -1412,6 +1426,7 @@
+             scale_format,
+             w13_layout,
+             trellis_bits,
++            fc2_trellis_bits,
+             trellis_codebook,
+             _normalize_row_rotation(trellis_weight_scale_row_rotation),
+             fc1_trellis_pair_kind,
+@@ -1453,6 +1468,10 @@
+                 else "packed",
+             ),
+             normalize_trellis_bits(getattr(fused_launch, "trellis_bits", 3)),
++            normalize_trellis_bits(
++                getattr(fused_launch, "fc2_trellis_bits", None)
++                or getattr(fused_launch, "trellis_bits", 3)
++            ),
+             str(
+                 getattr(
+                     fused_launch,
+@@ -1594,7 +1613,7 @@
+             num_experts=int(prepared.num_experts),
+             size_k=intermediate_size,
+             size_n=hidden_size,
+-            trellis_bits=trellis_bits,
++            trellis_bits=fc2_trellis_bits,
+             pair_kind=fc2_trellis_pair_kind,
+         )
+         w13_arg = _validate_trellis256_payload_u32(
+@@ -1902,6 +1921,9 @@
+             intermediate_rotation=_intermediate_rotation,
+             a_input_up=launch_a_up,
+             trellis_bits=trellis_bits,
++            fc2_trellis_bits=(
++                None if fc2_trellis_bits == trellis_bits else fc2_trellis_bits
++            ),
+             trellis_codebook=trellis_codebook,
+             trellis_weight_scale_row_rotation=trellis_weight_scale_row_rotation,
+             fc1_trellis_pair_kind=fc1_trellis_pair_kind,
+--- a/flashinfer/experimental/b12x/moe/_shared/kernels/w4a16/kernel/fused.py
++++ b/flashinfer/experimental/b12x/moe/_shared/kernels/w4a16/kernel/fused.py
+@@ -111,6 +111,7 @@
+         scale_format: str = "e4m3_k16",
+         w13_layout: str = "w13",
+         trellis_bits: int | float = 3,
++        fc2_trellis_bits: int | float | None = None,
+         trellis_codebook: str = LUT_E4M3,
+         trellis_weight_scale_row_rotation: int | None = None,
+         fc1_trellis_pair_kind: str | None = None,
+@@ -288,10 +289,20 @@
+         self.weight_layout = weight_layout
+         if self.weight_layout == "trellis_t256":
+             self.trellis_bits = normalize_trellis_bits(trellis_bits)
++            self.fc2_trellis_bits = (
++                self.trellis_bits
++                if fc2_trellis_bits is None
++                else normalize_trellis_bits(fc2_trellis_bits)
++            )
+         else:
+             if type(trellis_bits) is not int or trellis_bits != 3:
+                 raise ValueError("trellis_bits is only valid for trellis_t256 weights")
++            if fc2_trellis_bits is not None:
++                raise ValueError(
++                    "fc2_trellis_bits is only valid for trellis_t256 weights"
++                )
+             self.trellis_bits = 3
++            self.fc2_trellis_bits = 3
+         self.trellis_codebook = str(trellis_codebook).lower()
+         self.trellis_weight_scale_row_rotation = _normalize_row_rotation(
+             trellis_weight_scale_row_rotation
+@@ -303,6 +314,7 @@
+                     f"{sorted(_TRELLIS256_CODEBOOKS)}, got {self.trellis_codebook!r}"
+                 )
+             validate_codebook_bits(self.trellis_codebook, self.trellis_bits)
++            validate_codebook_bits(self.trellis_codebook, self.fc2_trellis_bits)
+         self.fc1_trellis_pair_kind = (
+             None
+             if fc1_trellis_pair_kind is None
+@@ -320,7 +332,12 @@
+         if self.fc1_trellis_pair_kind is not None:
+             if weight_layout != "trellis_t256":
+                 raise ValueError("fused trellis pairs require trellis_t256 weights")
+-            if self.trellis_bits != 3 or is_half_bit_trellis(self.trellis_bits):
++            if (
++                self.trellis_bits != 3
++                or is_half_bit_trellis(self.trellis_bits)
++                or self.fc2_trellis_bits != 3
++                or is_half_bit_trellis(self.fc2_trellis_bits)
++            ):
+                 raise ValueError(
+                     "fused trellis pairs require the trellis_bits=3 base specialization"
+                 )
+@@ -418,9 +435,14 @@
+         if self.intermediate_hadamard:
+             if not self.full_rotation:
+                 raise ValueError("intermediate Hadamard requires full rotation")
+-            if self.trellis_codebook == MUL1 or is_half_bit_trellis(self.trellis_bits):
++            if (
++                self.trellis_codebook == MUL1
++                or is_half_bit_trellis(self.trellis_bits)
++                or is_half_bit_trellis(self.fc2_trellis_bits)
++                or self.fc2_trellis_bits != self.trellis_bits
++            ):
+                 raise ValueError(
+-                    "intermediate Hadamard is incompatible with mul1 and half-bit trellis weights"
++                    "intermediate Hadamard is incompatible with mul1, split-rate, and half-bit trellis weights"
+                 )
+             if int(hidden_size) % 512 != 0:
+                 raise ValueError(
+@@ -508,7 +530,7 @@
+             weight_layout=weight_layout,
+             scale_format=scale_format,
+             w13_layout=("packed" if weight_layout == "trellis_t256" else w13_layout),
+-            trellis_bits=self.trellis_bits,
++            trellis_bits=self.fc2_trellis_bits,
+             trellis_codebook=self.trellis_codebook,
+             # FC2's N axis is the hidden axis: no up-gate/gate-up rotation.
+             trellis_weight_scale_row_rotation=(
+@@ -604,6 +626,7 @@
+             and self.trellis_codebook == LUT_E4M3
+             and self.intermediate_hadamard
+             and self.trellis_bits == 2
++            and self.fc2_trellis_bits == 2
+             and self.fc1_trellis_pair_kind is None
+             and self.fc2_trellis_pair_kind is None
+             and self.blocks_per_sm == 1
+@@ -709,6 +732,11 @@
+             self.blocks_per_sm,
+             self.split_noncoop_tiles,
+             self.split_fused_sum,
++            *(
++                (("fc2_trellis_bits", self.fc2_trellis_bits),)
++                if self.fc2_trellis_bits != self.trellis_bits
++                else ()
++            ),
+             *((("use_pdl", self.use_pdl),) if self.use_pdl else ()),
+         )
+ 
+--- a/flashinfer/experimental/b12x/moe/_shared/kernels/w4a16/kernel/fused_launch.py
++++ b/flashinfer/experimental/b12x/moe/_shared/kernels/w4a16/kernel/fused_launch.py
+@@ -105,6 +105,7 @@
+     scale_format: str = "e4m3_k16",
+     w13_layout: str = "w13",
+     trellis_bits: int | float = 3,
++    fc2_trellis_bits: int | float | None = None,
+     trellis_codebook: str = LUT_E4M3,
+     trellis_weight_scale_row_rotation: int | None = None,
+     fc1_trellis_pair_kind: str | None = None,
+@@ -180,16 +181,37 @@
+             raise ValueError(
+                 f"trellis_t256 bits must be one of {_TRELLIS256_BITS}, got {trellis_bits!r}"
+             ) from exc
++        if fc2_trellis_bits is None:
++            resolved_fc2_trellis_bits = trellis_bits
++        else:
++            try:
++                resolved_fc2_trellis_bits = normalize_trellis_bits(
++                    fc2_trellis_bits, allowed=_TRELLIS256_BITS
++                )
++            except ValueError as exc:
++                raise ValueError(
++                    f"trellis_t256 fc2_trellis_bits must be one of {_TRELLIS256_BITS}, "
++                    f"got {fc2_trellis_bits!r}"
++                ) from exc
+     else:
+         if type(trellis_bits) is not int or trellis_bits != 3:
+             raise ValueError("trellis_bits is only valid for trellis_t256 weights")
++        if fc2_trellis_bits is not None:
++            raise ValueError("fc2_trellis_bits is only valid for trellis_t256 weights")
++        resolved_fc2_trellis_bits = 3
+     # Existing 3-bpw and half-bit scheduling is conservatively planned as 4 bpw;
+     # only 5/6-bpw widen the shared-memory footprint estimate.
+-    weight_bits = (
++    fc1_weight_bits = (
+         trellis_planner_weight_bits(trellis_bits)
+         if weight_layout == "trellis_t256"
+         else 4
+     )
++    fc2_weight_bits = (
++        trellis_planner_weight_bits(resolved_fc2_trellis_bits)
++        if weight_layout == "trellis_t256"
++        else 4
++    )
++    weight_bits = max(fc1_weight_bits, fc2_weight_bits)
+     # GATE 5: the PRODUCTION 256-weight-tile fused-megakernel B-staging is now
+     # wired (per-warp native [K/16,N/16,8*bits u32] tile staging + the per-lane
+     # bitrate-specialized read) and ADMITTED at 3 bpw against a full-GEMM
+@@ -244,13 +266,17 @@
+             )
+     if weight_layout == "trellis_t256":
+         validate_codebook_bits(str(trellis_codebook).lower(), trellis_bits)
++        validate_codebook_bits(str(trellis_codebook).lower(), resolved_fc2_trellis_bits)
+     if intermediate_hadamard and not full_rotation:
+         raise ValueError("intermediate_hadamard requires full_rotation")
+     if intermediate_hadamard and (
+-        str(trellis_codebook).lower() == MUL1 or is_half_bit_trellis(trellis_bits)
++        str(trellis_codebook).lower() == MUL1
++        or is_half_bit_trellis(trellis_bits)
++        or is_half_bit_trellis(resolved_fc2_trellis_bits)
++        or resolved_fc2_trellis_bits != trellis_bits
+     ):
+         raise ValueError(
+-            "intermediate_hadamard is incompatible with mul1 and half-bit trellis weights"
++            "intermediate_hadamard is incompatible with mul1, split-rate, and half-bit trellis weights"
+         )
+     if collect_activation_amax and weight_layout == "trellis_t256":
+         raise NotImplementedError(
+@@ -563,6 +589,11 @@
+         scale_format=scale_format,
+         w13_layout=w13_layout,
+         trellis_bits=trellis_bits,
++        fc2_trellis_bits=(
++            None
++            if resolved_fc2_trellis_bits == trellis_bits
++            else resolved_fc2_trellis_bits
++        ),
+         trellis_codebook=trellis_codebook,
+         trellis_weight_scale_row_rotation=trellis_weight_scale_row_rotation,
+         fc1_trellis_pair_kind=fc1_trellis_pair_kind,
+@@ -868,6 +899,11 @@
+         intermediate_rotation=intermediate_rotation,
+         dual_a=kernel.dual_a,
+         trellis_bits=trellis_bits,
++        fc2_trellis_bits=(
++            None
++            if resolved_fc2_trellis_bits == trellis_bits
++            else resolved_fc2_trellis_bits
++        ),
+         trellis_codebook=kernel.trellis_codebook,
+         trellis_weight_scale_row_rotation=kernel.trellis_weight_scale_row_rotation,
+         fc1_trellis_pair_kind=kernel.fc1_trellis_pair_kind,
+@@ -952,6 +988,7 @@
+     intermediate_rotation: bool = False,
+     a_input_up: torch.Tensor | None = None,
+     trellis_bits: int | float = 3,
++    fc2_trellis_bits: int | float | None = None,
+     trellis_codebook: str = LUT_E4M3,
+     trellis_weight_scale_row_rotation: int | None = None,
+     fc1_trellis_pair_kind: str | None = None,
+@@ -1104,9 +1141,19 @@
+     norm_row_rotation = trellis_weight_scale_row_rotation
+     if weight_layout == "trellis_t256":
+         trellis_bits = normalize_trellis_bits(trellis_bits, allowed=_TRELLIS256_BITS)
++        resolved_fc2_trellis_bits = (
++            trellis_bits
++            if fc2_trellis_bits is None
++            else normalize_trellis_bits(fc2_trellis_bits, allowed=_TRELLIS256_BITS)
++        )
+         validate_codebook_bits(norm_codebook, trellis_bits)
+-    elif type(trellis_bits) is not int or trellis_bits != 3:
+-        raise ValueError("trellis_bits is only valid for trellis_t256 weights")
++        validate_codebook_bits(norm_codebook, resolved_fc2_trellis_bits)
++    else:
++        if type(trellis_bits) is not int or trellis_bits != 3:
++            raise ValueError("trellis_bits is only valid for trellis_t256 weights")
++        if fc2_trellis_bits is not None:
++            raise ValueError("fc2_trellis_bits is only valid for trellis_t256 weights")
++        resolved_fc2_trellis_bits = 3
+     if launcher is not None:
+         if launcher.broadcast_suh != broadcast_suh:
+             raise ValueError(
+@@ -1195,12 +1242,16 @@
+             )
+         if weight_layout == "trellis_t256" and (
+             launcher.trellis_bits,
++            launcher.trellis_bits
++            if launcher.fc2_trellis_bits is None
++            else launcher.fc2_trellis_bits,
+             str(launcher.trellis_codebook).lower(),
+             getattr(launcher, "trellis_weight_scale_row_rotation", None),
+             launcher.fc1_trellis_pair_kind,
+             launcher.fc2_trellis_pair_kind,
+         ) != (
+             trellis_bits,
++            resolved_fc2_trellis_bits,
+             norm_codebook,
+             norm_row_rotation,
+             norm_fc1_pair,
+@@ -1244,7 +1295,7 @@
+             num_experts=int(num_experts),
+             size_k=int(intermediate_size),
+             size_n=int(hidden_size),
+-            trellis_bits=trellis_bits,
++            trellis_bits=resolved_fc2_trellis_bits,
+             pair_kind=norm_fc2_pair,
+         )
+         w13_arg = _validate_trellis256_payload_u32(
+@@ -1397,6 +1448,11 @@
+         scale_format=scale_format,
+         w13_layout=w13_layout,
+         trellis_bits=trellis_bits,
++        fc2_trellis_bits=(
++            None
++            if resolved_fc2_trellis_bits == trellis_bits
++            else resolved_fc2_trellis_bits
++        ),
+         trellis_codebook=trellis_codebook,
+         trellis_weight_scale_row_rotation=trellis_weight_scale_row_rotation,
+         fc1_trellis_pair_kind=fc1_trellis_pair_kind,
+--- a/flashinfer/experimental/b12x/moe/_shared/kernels/w4a16/kernel/types.py
++++ b/flashinfer/experimental/b12x/moe/_shared/kernels/w4a16/kernel/types.py
+@@ -98,6 +98,7 @@
+     intermediate_rotation: bool = False
+     dual_a: bool = False
+     trellis_bits: int | float = 3
++    fc2_trellis_bits: int | float | None = None
+     trellis_codebook: str = LUT_E4M3
+     trellis_weight_scale_row_rotation: int | None = None
+     fc1_trellis_pair_kind: str | None = None
+--- a/flashinfer/experimental/b12x/moe/_shared/kernels/w4a16/prepare.py
++++ b/flashinfer/experimental/b12x/moe/_shared/kernels/w4a16/prepare.py
+@@ -146,6 +146,7 @@
+ 
+     codebook: str
+     bits: int | float
++    fc2_bits: int | float | None = None
+     #: Set when the released container carries a UE8M0/K32 weight-scale plane
+     #: (``procedural_npk``). The FC1 payload's N axis is gate-up while the
+     #: stored plane is up-gate, so the FC1 lookup rotates the plane row by this
+@@ -221,6 +222,16 @@
+         return 3 if self.trellis is None else self.trellis.bits
+ 
+     @property
++    def fc2_trellis_bits(self) -> int | float:
++        if self.trellis is None:
++            return 3
++        return (
++            self.trellis.bits
++            if self.trellis.fc2_bits is None
++            else self.trellis.fc2_bits
++        )
++
++    @property
+     def fc1_trellis_pair_kind(self) -> str | None:
+         return None if self.trellis is None else self.trellis.fc1_pair_kind
+ 
+@@ -1675,6 +1686,7 @@
+     params_dtype: torch.dtype = torch.bfloat16,
+     w13_layout: str = "packed",
+     trellis_bits: int | float | None = None,
++    fc2_trellis_bits: int | float | None = None,
+     dummy_scale: torch.Tensor | None = None,
+     codebook: str | int = "mcg",
+     w13_block_scale: torch.Tensor | None = None,
+@@ -1722,6 +1734,18 @@
+                 f"trellis_t256 bits must be one of {TRELLIS256_BITS}, "
+                 f"got {trellis_bits!r}"
+             ) from exc
++    if fc2_trellis_bits is None:
++        requested_fc2_trellis_bits: int | float | None = None
++    else:
++        try:
++            requested_fc2_trellis_bits = normalize_trellis_bits(
++                fc2_trellis_bits, allowed=TRELLIS256_BITS
++            )
++        except ValueError as exc:
++            raise ValueError(
++                f"trellis_t256 fc2_trellis_bits must be one of {TRELLIS256_BITS}, "
++                f"got {fc2_trellis_bits!r}"
++            ) from exc
+     if num_experts <= 0:
+         raise ValueError(f"trellis_t256 requires num_experts > 0, got {num_experts}")
+     if hidden_size <= 0 or intermediate_size <= 0:
+@@ -1785,6 +1809,11 @@
+     synthetic = not have_w13
+     if synthetic:
+         resolved_trellis_bits = requested_trellis_bits or 3
++        resolved_fc2_trellis_bits = (
++            resolved_trellis_bits
++            if requested_fc2_trellis_bits is None
++            else requested_fc2_trellis_bits
++        )
+         if device is None:
+             raise ValueError(
+                 "device is required when synthesizing trellis_t256 oracle weights"
+@@ -1803,6 +1832,7 @@
+         generator = torch.Generator(device=resolved_device)
+         generator.manual_seed(int(seed))
+         tile_u32 = trellis_tile_u32(resolved_trellis_bits)
++        fc2_tile_u32 = trellis_tile_u32(resolved_fc2_trellis_bits)
+         if w13_layout == "trellis_t256_proj":
+             w13_i32_shape = (
+                 2,
+@@ -1822,7 +1852,7 @@
+             num_experts,
+             intermediate_size // 16,
+             hidden_size // 16,
+-            tile_u32,
++            fc2_tile_u32,
+         )
+         packed_w13 = _trellis256_random_native_tensor(
+             w13_i32_shape, device=resolved_device, generator=generator
+@@ -1834,16 +1864,22 @@
+         assert w13 is not None and w2 is not None
+         w13_bits = _trellis256_bits_from_native_tensor(w13, name="w13")
+         w2_bits = _trellis256_bits_from_native_tensor(w2, name="w2")
+-        if w13_bits != w2_bits:
++        if requested_fc2_trellis_bits is None and w13_bits != w2_bits:
+             raise ValueError(
+                 f"trellis_t256 w13/w2 bitrate mismatch: {w13_bits} vs {w2_bits}"
+             )
+         resolved_trellis_bits = w13_bits
++        resolved_fc2_trellis_bits = w2_bits
+         if resolved_trellis_bits not in TRELLIS256_BITS:
+             raise ValueError(
+                 f"trellis_t256 tensors must encode one of {TRELLIS256_BITS} bpw, "
+                 f"got {resolved_trellis_bits}"
+             )
++        if resolved_fc2_trellis_bits not in TRELLIS256_BITS:
++            raise ValueError(
++                f"trellis_t256 w2 tensor must encode one of {TRELLIS256_BITS} bpw, "
++                f"got {resolved_fc2_trellis_bits}"
++            )
+         if (
+             requested_trellis_bits is not None
+             and requested_trellis_bits != resolved_trellis_bits
+@@ -1852,6 +1888,14 @@
+                 "explicit trellis_bits disagrees with native tensor shape: "
+                 f"requested={requested_trellis_bits}, inferred={resolved_trellis_bits}"
+             )
++        if (
++            requested_fc2_trellis_bits is not None
++            and requested_fc2_trellis_bits != resolved_fc2_trellis_bits
++        ):
++            raise ValueError(
++                "explicit fc2_trellis_bits disagrees with native w2 tensor shape: "
++                f"requested={requested_fc2_trellis_bits}, inferred={resolved_fc2_trellis_bits}"
++            )
+         resolved_device = w13.device
+         if resolved_device.type != "cuda":
+             raise ValueError(
+@@ -1902,7 +1946,7 @@
+             w2,
+             name="w2",
+             expected_prefix_shape=expected_w2_prefix,
+-            trellis_bits=resolved_trellis_bits,
++            trellis_bits=resolved_fc2_trellis_bits,
+             device=resolved_device,
+         )
+ 
+@@ -2014,6 +2058,7 @@
+             )
+ 
+     validate_codebook_bits(normalized_codebook, resolved_trellis_bits)
++    validate_codebook_bits(normalized_codebook, resolved_fc2_trellis_bits)
+     alloc = torch.empty if allocate is None else allocate
+     if dummy_scale is None:
+         dummy_scale = alloc((4,), dtype=torch.uint8, device=resolved_device).zero_()
+@@ -2096,6 +2141,11 @@
+         trellis=TrellisWeightState(
+             codebook=normalized_codebook,
+             bits=resolved_trellis_bits,
++            fc2_bits=(
++                None
++                if resolved_fc2_trellis_bits == resolved_trellis_bits
++                else resolved_fc2_trellis_bits
++            ),
+             weight_block_scale_row_rotation=block_scale_row_rotation,
+             gate_suh=gate_suh,
+             up_suh=up_suh,
+--- a/flashinfer/experimental/b12x/moe/fused_moe/_compat.py
++++ b/flashinfer/experimental/b12x/moe/fused_moe/_compat.py
+@@ -87,6 +87,7 @@
+                 controls=_control_snapshot(),
+                 csf_inline_scales=weight.csf_inline_scales,
+                 trellis_bits=weight.trellis_bits,
++                fc2_trellis_bits=weight.fc2_trellis_bits,
+                 trellis_tile_config=weight.trellis_tile_config,
+                 intermediate_hadamard=bool(weight.intermediate_hadamard),
+                 trellis_codebook=weight.trellis_codebook,
+--- a/flashinfer/experimental/b12x/moe/fused_moe/_impl.py
++++ b/flashinfer/experimental/b12x/moe/fused_moe/_impl.py
+@@ -334,6 +334,7 @@
+     kernel_workspace: torch.Tensor | None = None
+     full_rotation: bool = False
+     trellis_bits: int | float = 3
++    fc2_trellis_bits: int | float | None = None
+     trellis_tile_config: tuple[int, int, int, int] | None = None
+     trellis_pair_kinds: frozenset[str] | None = None
+     trellis_codebook: str | None = None
+@@ -935,6 +936,7 @@
+     exl3_roofline: bool = False
+     exl3_prefill_mode: str = "w2a16"
+     trellis_bits: int | float = 3
++    fc2_trellis_bits: int | float | None = None
+     trellis_tile_config: tuple[int, int, int, int] | None = None
+     trellis_pair_kinds: frozenset[str] | None = None
+     trellis_codebook: str | None = None
+@@ -996,6 +998,7 @@
+     reserve_sms: int = 0
+     skip_zero_scatter: bool = False
+     trellis_bits: int | float | None = None
++    fc2_trellis_bits: int | float | None = None
+     trellis_codebook: str | None = None
+     trellis_tile_config: tuple[int, int, int, int] | None = None
+ 
+@@ -5710,6 +5713,7 @@
+     w4a16_block_size_m: int | None = None,
+     w4a16_prefill_fused_sum: bool | None = None,
+     trellis_bits: int | float = 3,
++    fc2_trellis_bits: int | float | None = None,
+     trellis_tile_config: tuple[int, int, int, int] | None = None,
+     trellis_pair_kinds: frozenset[str] | None = None,
+     trellis_codebook: str | None = None,
+@@ -5801,6 +5805,18 @@
+                 raise ValueError(
+                     f"trellis_bits must be one of {TRELLIS256_BITS}, got {trellis_bits!r}"
+                 ) from exc
++            if fc2_trellis_bits is not None:
++                try:
++                    fc2_trellis_bits = normalize_trellis_bits(
++                        fc2_trellis_bits, allowed=TRELLIS256_BITS
++                    )
++                except ValueError as exc:
++                    raise ValueError(
++                        f"fc2_trellis_bits must be one of {TRELLIS256_BITS}, "
++                        f"got {fc2_trellis_bits!r}"
++                    ) from exc
++                if fc2_trellis_bits == trellis_bits:
++                    fc2_trellis_bits = None
+             trellis_tile_config = trellis_tile_config or (
+                 (64, 256, 64, 256)
+                 if (int(k) % 256 == 0 and int(n) % 256 == 0)
+@@ -5962,7 +5978,7 @@
+                 exl3_roofline_scratch_geometry,
+             )
+ 
+-            if exl3_roofline_eligible(
++            if fc2_trellis_bits is None and exl3_roofline_eligible(
+                 enabled=exl3_roofline,
+                 trellis_codebook=trellis_codebook,
+                 trellis_bits=trellis_bits,
+@@ -6350,6 +6366,7 @@
+             deterministic_output=False,
+             full_rotation=full_rotation,
+             trellis_bits=trellis_bits,
++            fc2_trellis_bits=fc2_trellis_bits,
+             trellis_tile_config=trellis_tile_config,
+             trellis_pair_kinds=trellis_pair_kinds,
+             trellis_codebook=trellis_codebook,
+@@ -6942,6 +6959,7 @@
+             kernel_workspace=tensors.get("kernel_workspace"),
+             full_rotation=plan.full_rotation,
+             trellis_bits=plan.trellis_bits,
++            fc2_trellis_bits=plan.fc2_trellis_bits,
+             trellis_tile_config=plan.trellis_tile_config,
+             trellis_pair_kinds=plan.trellis_pair_kinds,
+             trellis_codebook=plan.trellis_codebook,
+@@ -7066,6 +7084,7 @@
+     w4a8_repacked: bool = False,
+     source_format: str = "modelopt_nvfp4",
+     trellis_bits: int | float | None = None,
++    fc2_trellis_bits: int | float | None = None,
+     trellis_codebook: str | None = None,
+     trellis_tile_config: tuple[int, int, int, int] | None = None,
+     pool: TPMoEWorkspacePool | None = None,
+@@ -7105,6 +7124,7 @@
+         prequantized_input=prequantized_input,
+         w4a8_repacked=w4a8_repacked,
+         trellis_bits=trellis_bits if trellis_bits is not None else 3,
++        fc2_trellis_bits=fc2_trellis_bits,
+         trellis_codebook=trellis_codebook,
+         trellis_tile_config=trellis_tile_config,
+     )
+@@ -9582,6 +9602,7 @@
+     w13_layout: str = "w13",
+     w4a16_layout: PreparedWeightLayout | str | None = None,
+     trellis_bits: int | float | None = None,
++    fc2_trellis_bits: int | float | None = None,
+     trellis_tile_config: tuple[int, int, int, int] | None = None,
+     intermediate_hadamard: bool | None = None,
+     trellis_codebook: str | None = None,
+@@ -9616,6 +9637,7 @@
+         intermediate_size=intermediate_size,
+         w4a16_layout=w4a16_layout,
+         trellis_bits=trellis_bits,
++        fc2_trellis_bits=fc2_trellis_bits,
+         trellis_tile_config=trellis_tile_config,
+         intermediate_hadamard=intermediate_hadamard,
+         trellis_codebook=trellis_codebook,
+@@ -11251,6 +11273,7 @@
+         reserve_sms=reserve_sms,
+         skip_zero_scatter=bool(skip_zero_scatter),
+         trellis_bits=weight_plan.trellis_bits,
++        fc2_trellis_bits=weight_plan.fc2_trellis_bits,
+         trellis_codebook=_derive_trellis_codebook(
+             weight_plan.source_format, weight_plan.trellis_codebook
+         ),
+@@ -11475,6 +11498,7 @@
+     dtype: torch.dtype,
+     source_format: str = "modelopt_nvfp4",
+     trellis_bits: int | float | None = None,
++    fc2_trellis_bits: int | float | None = None,
+     trellis_codebook: str | None = None,
+     trellis_tile_config: tuple[int, int, int, int] | None = None,
+     fp32_atomic_output: bool = False,
+@@ -11485,6 +11509,16 @@
+     if implementation in ("micro", "dynamic", "w4a16"):
+         state_E = -1
+         max_rows = -1
++    norm_fc1 = (
++        normalize_trellis_bits(trellis_bits)
++        if implementation == "w4a16" and trellis_bits is not None
++        else 0
++    )
++    norm_fc2 = (
++        normalize_trellis_bits(fc2_trellis_bits)
++        if implementation == "w4a16" and fc2_trellis_bits is not None
++        else norm_fc1
++    )
+     return (
+         implementation,
+         quant_mode,
+@@ -11499,9 +11533,7 @@
+         dtype,
+         # Scratch buffer sets and sizes depend on the source format.
+         source_format,
+-        (normalize_trellis_bits(trellis_bits) if trellis_bits is not None else 0)
+-        if implementation == "w4a16"
+-        else 0,
++        norm_fc1 if norm_fc2 == norm_fc1 else (norm_fc1, norm_fc2),
+         (trellis_codebook or "") if implementation == "w4a16" else "",
+         trellis_tile_config if implementation == "w4a16" else None,
+         bool(fp32_atomic_output),
+@@ -11825,6 +11857,7 @@
+         activation=plan.activation,
+         source_format=plan.spec.source_format,
+         trellis_bits=plan.trellis_bits,
++        fc2_trellis_bits=plan.fc2_trellis_bits,
+         trellis_codebook=plan.trellis_codebook,
+         trellis_tile_config=plan.trellis_tile_config,
+         fp32_atomic_output=_m1_fp32_atomic_eligible(
+@@ -11889,6 +11922,7 @@
+             w4a8_repacked=w4a8_repacked,
+             source_format=plan.spec.source_format,
+             trellis_bits=plan.trellis_bits,
++            fc2_trellis_bits=plan.fc2_trellis_bits,
+             trellis_codebook=plan.trellis_codebook,
+             trellis_tile_config=plan.trellis_tile_config,
+             pool=workspace,
+@@ -12031,6 +12065,7 @@
+             w4a8_repacked=w4a8_repacked,
+             source_format=plan.spec.source_format,
+             trellis_bits=plan.trellis_bits,
++            fc2_trellis_bits=plan.fc2_trellis_bits,
+             trellis_codebook=plan.trellis_codebook,
+             trellis_tile_config=plan.trellis_tile_config,
+             pool=workspace,
+@@ -12209,6 +12244,7 @@
+             ),
+             w4a16_prefill_fused_sum=w4a16_prefill_fused_sum,
+             trellis_bits=weight_plan.trellis_bits or 3,
++            fc2_trellis_bits=weight_plan.fc2_trellis_bits,
+             trellis_tile_config=plan.trellis_tile_config,
+             trellis_pair_kinds=weight_plan.trellis_pair_kinds,
+             trellis_codebook=_derive_trellis_codebook(
+@@ -12442,6 +12478,7 @@
+                 scale_format=scale_format,
+                 w13_layout=w13_layout,
+                 trellis_bits=core_plan.trellis_bits,
++                fc2_trellis_bits=core_plan.fc2_trellis_bits,
+                 trellis_codebook=core_plan.trellis_codebook or LUT_E4M3,
+                 trellis_decode_table=caps.trellis_decode_table,
+                 skip_empty_m_blocks=caps.w4a16_skip_empty_m_blocks,
+@@ -13202,6 +13239,12 @@
+         (_activation_w1_rows(caps.weight_plan.activation, caps.n), caps.k),
+         (caps.k, caps.n),
+     )
++    phase_weight_bits = (
++        trellis_planner_weight_bits(caps.weight_plan.trellis_bits or 3),
++        trellis_planner_weight_bits(
++            caps.weight_plan.fc2_trellis_bits or caps.weight_plan.trellis_bits or 3
++        ),
++    )
+     for block_rows in reversed(candidates):
+         if all(
+             _candidate_tile_fits(
+@@ -13214,14 +13257,14 @@
+                 max_shared_mem=budget,
+                 scale_format="e4m3_k32",
+                 weight_layout="trellis_t256",
+-                weight_bits=trellis_planner_weight_bits(
+-                    caps.weight_plan.trellis_bits or 3
+-                ),
++                weight_bits=wb,
+                 uses_m_block_8=block_rows == 8,
+                 pipeline_stages=pipeline_stages,
+                 small_m_occupancy=small_m_occupancy,
+             )
+-            for (n, k), (tk, tn) in zip(dimensions, (tile[:2], tile[2:]))
++            for (n, k), (tk, tn), wb in zip(
++                dimensions, (tile[:2], tile[2:]), phase_weight_bits
++            )
+         ):
+             return block_rows
+     raise ValueError("Native Trellis projection tiles exceed shared-memory capacity")
+@@ -13338,6 +13381,7 @@
+         w4a16_block_size_m=resolved_block_size_m,
+         w4a16_prefill_fused_sum=caps.w4a16_prefill_fused_sum,
+         trellis_bits=caps.weight_plan.trellis_bits or 3,
++        fc2_trellis_bits=caps.weight_plan.fc2_trellis_bits,
+         trellis_tile_config=resolved_trellis_tile,
+         trellis_pair_kinds=caps.weight_plan.trellis_pair_kinds,
+         trellis_codebook=_derive_trellis_codebook(
+@@ -13585,6 +13629,7 @@
+                     prefill_fused_sum_fp32=build_prefill_fused_sum,
+                     collect_activation_amax=collect_activation_amax,
+                     trellis_bits=workspace.trellis_bits,
++                    fc2_trellis_bits=workspace.fc2_trellis_bits,
+                     trellis_codebook=workspace.trellis_codebook or LUT_E4M3,
+                     fc1_trellis_pair_kind=_fc_trellis_pair_kind(workspace),
+                     fc2_trellis_pair_kind=_fc_trellis_pair_kind(workspace),
+@@ -13792,6 +13837,7 @@
+                         w13_layout=w13_layout,
+                         collect_activation_amax=False,
+                         trellis_bits=workspace.trellis_bits,
++                        fc2_trellis_bits=workspace.fc2_trellis_bits,
+                         trellis_codebook=workspace.trellis_codebook or LUT_E4M3,
+                         fc1_trellis_pair_kind=_fc_trellis_pair_kind(workspace),
+                         fc2_trellis_pair_kind=_fc_trellis_pair_kind(workspace),
+@@ -14039,6 +14085,7 @@
+             w4a16_block_size_m=resolved_block_size_m,
+             w4a16_prefill_fused_sum=caps.w4a16_prefill_fused_sum,
+             trellis_bits=weight_plan.trellis_bits or 3,
++            fc2_trellis_bits=weight_plan.fc2_trellis_bits,
+             trellis_tile_config=resolved_trellis_tile,
+             trellis_pair_kinds=weight_plan.trellis_pair_kinds,
+             trellis_codebook=_derive_trellis_codebook(
+@@ -14077,6 +14124,7 @@
+             dtype=plan.dtype,
+             source_format=plan.spec.source_format,
+             trellis_bits=plan.trellis_bits,
++            fc2_trellis_bits=plan.fc2_trellis_bits,
+             trellis_codebook=plan.trellis_codebook,
+             trellis_tile_config=core_plan.trellis_tile_config,
+             fp32_atomic_output=_m1_fp32_atomic_eligible(
+--- a/flashinfer/experimental/b12x/moe/fused_moe/_preparation.py
++++ b/flashinfer/experimental/b12x/moe/fused_moe/_preparation.py
+@@ -342,6 +342,7 @@
+         reserve_sms=capacity.reserve_sms,
+         skip_zero_scatter=capacity.skip_zero_scatter,
+         trellis_bits=plan.trellis_bits,
++        fc2_trellis_bits=plan.fc2_trellis_bits,
+         trellis_tile_config=plan.trellis_tile_config,
+         intermediate_hadamard=bool(plan.intermediate_hadamard),
+         trellis_codebook=plan.trellis_codebook,
+@@ -386,6 +387,11 @@
+         "w13_layout": plan.w13_layout,
+         "w4a16_layout": (None if w4a16_layout is None else w4a16_layout.value),
+         "trellis_bits": plan.trellis_bits,
++        **(
++            {"fc2_trellis_bits": plan.fc2_trellis_bits}
++            if plan.fc2_trellis_bits is not None
++            else {}
++        ),
+         "trellis_tile_config": plan.trellis_tile_config,
+         "intermediate_hadamard": plan.intermediate_hadamard,
+         "trellis_codebook": plan.trellis_codebook,
+--- a/flashinfer/experimental/b12x/moe/fused_moe/_tuning.py
++++ b/flashinfer/experimental/b12x/moe/fused_moe/_tuning.py
+@@ -78,6 +78,7 @@
+     reserve_sms: int = 0
+     skip_zero_scatter: bool = False
+     trellis_bits: int | float | None = None
++    fc2_trellis_bits: int | float | None = None
+     trellis_tile_config: tuple[int, int, int, int] | None = None
+     intermediate_hadamard: bool = False
+     trellis_codebook: str | None = None
+@@ -138,6 +139,12 @@
+                 if type(self.trellis_bits) is int
+                 else float(self.trellis_bits)
+             )
++        if self.fc2_trellis_bits is not None:
++            d["fc2_trellis_bits"] = (
++                int(self.fc2_trellis_bits)
++                if type(self.fc2_trellis_bits) is int
++                else float(self.fc2_trellis_bits)
++            )
+         if self.trellis_tile_config is not None:
+             d["trellis_tile_config"] = tuple(int(v) for v in self.trellis_tile_config)
+         if self.intermediate_hadamard:
+@@ -550,7 +557,12 @@
+         "e4m3_k32" if is_uniform_trellis else (query.w4a16_scale_format or "e4m3_k16")
+     )
+     weight_bits = (
+-        trellis_planner_weight_bits(query.trellis_bits or 3)
++        max(
++            trellis_planner_weight_bits(query.trellis_bits or 3),
++            trellis_planner_weight_bits(
++                query.fc2_trellis_bits or query.trellis_bits or 3
++            ),
++        )
+         if is_uniform_trellis
+         else 4
+     )
+@@ -710,6 +722,33 @@
+                     f"half-bit MoE trellis_bits={query.trellis_bits} is "
+                     "incompatible with collect_activation_amax"
+                 )
++    if query.fc2_trellis_bits is not None:
++        if not is_canonical_trellis_bits(query.fc2_trellis_bits):
++            raise ValueError(
++                "MoE fc2_trellis_bits must be a canonical supported bitrate in "
++                f"{TRELLIS256_BITS} or None, got {query.fc2_trellis_bits!r}"
++            )
++        if is_half_bit_trellis(query.fc2_trellis_bits) and query.trellis_codebook != MUL1:
++            raise ValueError(
++                f"half-bit MoE fc2_trellis_bits={query.fc2_trellis_bits} requires "
++                f"explicit trellis_codebook='mul1', got {query.trellis_codebook!r}"
++            )
++        if query.quant_mode != "w4a16" or query.quant_modes != ("w4a16",):
++            raise ValueError(
++                f"split MoE fc2_trellis_bits={query.fc2_trellis_bits} requires "
++                f"quant_mode='w4a16' and quant_modes=('w4a16',), got "
++                f"quant_mode={query.quant_mode!r}, quant_modes={query.quant_modes!r}"
++            )
++        if query.trellis_rate_granularity not in (None, "uniform"):
++            raise ValueError(
++                f"split MoE fc2_trellis_bits={query.fc2_trellis_bits} requires "
++                f"uniform rate granularity, got {query.trellis_rate_granularity!r}"
++            )
++        if query.intermediate_hadamard:
++            raise ValueError(
++                f"split MoE fc2_trellis_bits={query.fc2_trellis_bits} is "
++                "incompatible with intermediate_hadamard"
++            )
+     if query.trellis_tile_config is not None and (
+         not isinstance(query.trellis_tile_config, tuple)
+         or len(query.trellis_tile_config) != 4
+@@ -886,7 +925,10 @@
+         _DEFAULT_MAX_SHARED_MEM,
+     )
+ 
+-    weight_bits = trellis_planner_weight_bits(query.trellis_bits or 3)
++    weight_bits = max(
++        trellis_planner_weight_bits(query.trellis_bits or 3),
++        trellis_planner_weight_bits(query.fc2_trellis_bits or query.trellis_bits or 3),
++    )
+     if all(
+         _candidate_tile_fits(
+             problem_n=n,
+@@ -944,7 +986,10 @@
+         _DEFAULT_MAX_SHARED_MEM,
+     )
+ 
+-    weight_bits = trellis_planner_weight_bits(query.trellis_bits or 3)
++    weight_bits = max(
++        trellis_planner_weight_bits(query.trellis_bits or 3),
++        trellis_planner_weight_bits(query.fc2_trellis_bits or query.trellis_bits or 3),
++    )
+     if all(
+         _candidate_tile_fits(
+             problem_n=n,
+--- a/flashinfer/experimental/b12x/moe/fused_moe/planning.py
++++ b/flashinfer/experimental/b12x/moe/fused_moe/planning.py
+@@ -603,6 +603,7 @@
+             w13_layout="w13" if trellismx else "w31",
+             w4a16_layout=None if trellismx else "trellis_native",
+             trellis_bits=bits,
++            fc2_trellis_bits=source.fc2_uniform_bits,
+             trellis_tile_config=tile_config,
+             intermediate_hadamard=expert.kind == "intermediate_hadamard",
+             trellis_codebook=config.codebook.value,
+--- a/flashinfer/experimental/b12x/moe/fused_moe/source.py
++++ b/flashinfer/experimental/b12x/moe/fused_moe/source.py
+@@ -128,6 +128,7 @@
+ 
+     config: TrellisConfig
+     uniform_bits: int | float | None = None
++    fc2_uniform_bits: int | float | None = None
+     extent: TrellisExtent | None = None
+     source_format: str = "b12x_trellis"
+ 
+@@ -150,6 +151,8 @@
+                 )
+             if self.uniform_bits is None:
+                 raise ValueError("trellismx requires an explicit uniform_bits")
++            if self.fc2_uniform_bits is not None:
++                raise ValueError("trellismx does not support split fc2_uniform_bits")
+             if self.config.rate.granularity is not RateGranularity.UNIFORM:
+                 raise ValueError("trellismx requires uniform rate granularity")
+         if self.uniform_bits is not None:
+@@ -161,8 +164,17 @@
+             if self.config.rate.granularity is not RateGranularity.UNIFORM:
+                 raise ValueError("uniform_bits requires uniform rate granularity")
+             validate_codebook_bits(self.config.codebook.value, self.uniform_bits)
+-            if self.config.codebook.value == "mcg" and self.uniform_bits < 3:
+-                raise ValueError("MCG trellis execution requires at least K3")
++        if self.fc2_uniform_bits is not None:
++            if self.uniform_bits is None:
++                raise ValueError("fc2_uniform_bits requires uniform_bits")
++            if not is_canonical_trellis_bits(self.fc2_uniform_bits):
++                raise ValueError(
++                    f"fc2_uniform_bits must be one of {TRELLIS256_BITS}, "
++                    f"got {self.fc2_uniform_bits!r}"
++                )
++            validate_codebook_bits(self.config.codebook.value, self.fc2_uniform_bits)
++            if self.fc2_uniform_bits == self.uniform_bits:
++                object.__setattr__(self, "fc2_uniform_bits", None)
+         if self.extent is not None and not isinstance(self.extent, TrellisExtent):
+             raise TypeError("TrellisSource.extent must be a TrellisExtent or None")
+ 
+--- a/flashinfer/experimental/b12x/moe/fused_moe/trellis.py
++++ b/flashinfer/experimental/b12x/moe/fused_moe/trellis.py
+@@ -290,9 +290,15 @@
+         )
+     granularity = config.rate.granularity
+     if granularity in (RateGranularity.UNIFORM, RateGranularity.PER_LAYER):
+-        if rate.numel() != 1:
+-            raise ValueError("selected uniform/per-layer rate must contain one byte")
+-        return rate.reshape(1, 1).expand(num_experts, _PROJECTIONS)
++        if rate.numel() == 1:
++            return rate.reshape(1, 1).expand(num_experts, _PROJECTIONS)
++        if granularity is RateGranularity.UNIFORM and rate.numel() == 2:
++            flat = rate.reshape(2)
++            row = torch.stack((flat[0], flat[0], flat[1]), dim=0).reshape(1, 3)
++            return row.expand(num_experts, _PROJECTIONS)
++        raise ValueError(
++            "selected uniform/per-layer rate must contain one byte (or two bytes for split FC1/FC2 uniform rates)"
++        )
+     if granularity is RateGranularity.PER_EXPERT:
+         if tuple(rate.shape) != (num_experts,):
+             raise ValueError(f"selected per-expert rate must be uint8[{num_experts}]")
+@@ -308,6 +314,7 @@
+     rates: torch.Tensor,
+     *,
+     uniform_bits: int | float | None = None,
++    fc2_uniform_bits: int | float | None = None,
+ ) -> torch.Tensor:
+     host = rates.detach().cpu().to(torch.int64)
+     low = host & 0x0F
+@@ -317,29 +324,50 @@
+             "fused MoE trellis rates must encode symmetric K values (0xKK)"
+         )
+     if uniform_bits is not None:
+-        canonical_uniform = normalize_trellis_bits(uniform_bits)
+-        if is_half_bit_trellis(canonical_uniform):
++        canonical_fc1 = normalize_trellis_bits(uniform_bits)
++        canonical_fc2 = (
++            canonical_fc1
++            if fc2_uniform_bits is None
++            else normalize_trellis_bits(fc2_uniform_bits)
++        )
++        if is_half_bit_trellis(canonical_fc1) or is_half_bit_trellis(canonical_fc2):
+             if config.codebook is not TrellisCodebook.MUL1:
+                 raise ValueError(
+-                    f"half-bit fused MoE rate {canonical_uniform} requires mul1, "
++                    f"half-bit fused MoE rate ({canonical_fc1}, {canonical_fc2}) requires mul1, "
+                     f"got {config.codebook.value!r}"
+                 )
+-            expected_byte = trellis_uniform_rate_byte(canonical_uniform)
+-            if not torch.equal(host, torch.full_like(host, expected_byte)):
+-                observed = sorted(
+-                    {
+-                        decode_trellis_rate_nibble(int(v))
+-                        for v in low.reshape(-1).tolist()
+-                    }
+-                )
+-                raise ValueError(
+-                    f"{config.codebook.value} fused MoE rates must use "
+-                    f"K{(canonical_uniform,)}; observed {observed}"
+-                )
+-            return torch.full(low.shape, canonical_uniform, dtype=torch.float64)
+-        allowed: tuple[int | float, ...] = (canonical_uniform,)
++        expected_fc1 = trellis_uniform_rate_byte(canonical_fc1)
++        expected_fc2 = trellis_uniform_rate_byte(canonical_fc2)
++        if not (
++            torch.equal(host[:, :2], torch.full_like(host[:, :2], expected_fc1))
++            and torch.equal(host[:, 2], torch.full_like(host[:, 2], expected_fc2))
++        ):
++            observed = sorted(
++                {
++                    decode_trellis_rate_nibble(int(v))
++                    for v in low.reshape(-1).tolist()
++                }
++            )
++            expected_desc = (
++                f"K{(canonical_fc1,)}"
++                if canonical_fc2 == canonical_fc1
++                else f"FC1=K{canonical_fc1}/FC2=K{canonical_fc2}"
++            )
++            raise ValueError(
++                f"{config.codebook.value} fused MoE rates must use "
++                f"{expected_desc}; observed {observed}"
++            )
++        if is_half_bit_trellis(canonical_fc1) or is_half_bit_trellis(canonical_fc2):
++            out = torch.empty(low.shape, dtype=torch.float64)
++            out[:, :2].fill_(float(canonical_fc1))
++            out[:, 2].fill_(float(canonical_fc2))
++            return out
++        out_i = torch.empty(low.shape, dtype=torch.int64)
++        out_i[:, :2].fill_(int(canonical_fc1))
++        out_i[:, 2].fill_(int(canonical_fc2))
++        return out_i
+     elif config.codebook is TrellisCodebook.MCG:
+-        allowed = (3, 4, 5)
++        allowed: tuple[int | float, ...] = (3, 4, 5)
+     elif config.codebook in (TrellisCodebook.LUT_E4M3, TrellisCodebook.MUL1):
+         allowed = (3,)
+     elif config.codebook is TrellisCodebook.PROCEDURAL_NPK:
+@@ -462,10 +490,15 @@
+     workspace: torch.Tensor | None = None,
+     allocate=None,
+ ) -> PreparedW4A16MoeWeights:
+-    unique = sorted(set(bits.reshape(-1).tolist()))
+-    if len(unique) != 1:
+-        raise ValueError("uniform trellis preparation requires one K value")
+-    bit = normalize_trellis_bits(unique[0])
++    unique_fc1 = sorted(set(bits[:, :2].reshape(-1).tolist()))
++    unique_fc2 = sorted(set(bits[:, 2].reshape(-1).tolist()))
++    if len(unique_fc1) != 1 or len(unique_fc2) != 1:
++        raise ValueError(
++            "uniform trellis preparation requires one FC1 K value and one FC2 K value"
++        )
++    bit = normalize_trellis_bits(unique_fc1[0])
++    fc2_bit = normalize_trellis_bits(unique_fc2[0])
++    fc2_bit_arg = None if fc2_bit == bit else fc2_bit
+     from b12x.moe._shared.kernels.w4a16.prepare import prepare_trellis256_moe_weights
+ 
+     if allocate is not None:
+@@ -488,6 +521,7 @@
+         num_experts=num_experts,
+         hidden_size=hidden_size,
+         bits=bit,
++        fc2_bits=fc2_bit_arg,
+         device=gate_suh.device,
+         staging=staging,
+         allocate=allocate,
+@@ -509,6 +543,7 @@
+         params_dtype=params_dtype,
+         w13_layout="trellis_t256_proj",
+         trellis_bits=bit,
++        fc2_trellis_bits=fc2_bit_arg,
+         codebook=config.codebook.value,
+         gate_suh=gate_suh,
+         up_suh=up_suh,
+@@ -913,7 +948,12 @@
+     rates = _local_rate_matrix(
+         config, weights.rate, num_experts=num_experts, device=weights.rate.device
+     )
+-    bits = _symmetric_bits(config, rates, uniform_bits=source.uniform_bits)
++    bits = _symmetric_bits(
++        config,
++        rates,
++        uniform_bits=source.uniform_bits,
++        fc2_uniform_bits=source.fc2_uniform_bits,
++    )
+     offsets = _bundle_offsets(bits, hidden_size)
+     required_row_bytes = max(
+         offset
+--- a/flashinfer/experimental/b12x/moe/fused_moe/trellis_layout.py
++++ b/flashinfer/experimental/b12x/moe/fused_moe/trellis_layout.py
+@@ -38,8 +38,21 @@
+             if type(getattr(self, name)) is not int or getattr(self, name) <= 0:
+                 raise ValueError(f"TrellisStaging.{name} must be a positive integer")
+ 
+-    def batch_size(self, *, slots: int, hidden_size: int, bits: int | float) -> int:
+-        expert_bytes = slots * 3 * (hidden_size // 16) * 32 * trellis_half_bits(bits)
++    def batch_size(
++        self,
++        *,
++        slots: int,
++        hidden_size: int,
++        bits: int | float,
++        fc2_bits: int | float | None = None,
++    ) -> int:
++        eff_fc2 = bits if fc2_bits is None else fc2_bits
++        expert_bytes = (
++            slots
++            * (hidden_size // 16)
++            * 32
++            * (2 * trellis_half_bits(bits) + trellis_half_bits(eff_fc2))
++        )
+         if expert_bytes <= 0:
+             raise ValueError("trellis staging geometry must be positive")
+         count = min(self.max_experts, self.max_bytes // expert_bytes)
+@@ -57,6 +70,7 @@
+     num_experts: int,
+     hidden_size: int,
+     bits: int | float,
++    fc2_bits: int | float | None = None,
+     device: torch.device | str,
+     staging: TrellisStaging = TrellisStaging(),
+     allocate=None,
+@@ -79,53 +93,103 @@
+         raise ValueError(
+             f"trellis assembly supports rates {TRELLIS256_BITS}; got {bits!r}"
+         ) from exc
++    if fc2_bits is None:
++        resolved_fc2_bits = bits
++    else:
++        try:
++            resolved_fc2_bits = normalize_trellis_bits(
++                fc2_bits, allowed=TRELLIS256_BITS
++            )
++        except ValueError as exc:
++            raise ValueError(
++                f"trellis assembly supports rates {TRELLIS256_BITS}; got fc2_bits={fc2_bits!r}"
++            ) from exc
+     if codes.device.type not in ("cpu", "cuda"):
+         raise ValueError("trellis payload must reside on CPU or CUDA")
+     if codes.device.type == "cuda" and codes.device != device:
+         raise ValueError("CUDA trellis payload must reside on its destination device")
+     slots = codes.shape[0]
+     hidden_tiles = hidden_size // 16
+-    half_bits = trellis_half_bits(bits)
+-    tile_i16 = trellis_tile_i16(bits)
+-    section = hidden_tiles * 32 * half_bits
+-    payload = num_experts * 3 * section
++    w13_half_bits = trellis_half_bits(bits)
++    w2_half_bits = trellis_half_bits(resolved_fc2_bits)
++    w13_tile_i16 = trellis_tile_i16(bits)
++    w2_tile_i16 = trellis_tile_i16(resolved_fc2_bits)
++    section_w13 = hidden_tiles * 32 * w13_half_bits
++    section_w2 = hidden_tiles * 32 * w2_half_bits
++    expert_bundle = 2 * section_w13 + section_w2
++    payload = num_experts * expert_bundle
+     if codes.shape[1] != payload or codes.stride(1) != 1:
+         raise ValueError(f"codes must have {payload} contiguous bytes per logical row")
+-    batch_size = staging.batch_size(slots=slots, hidden_size=hidden_size, bits=bits)
++    batch_size = staging.batch_size(
++        slots=slots,
++        hidden_size=hidden_size,
++        bits=bits,
++        fc2_bits=resolved_fc2_bits,
++    )
+     alloc = torch.empty if allocate is None else allocate
+     w13 = alloc(
+-        (2, num_experts, hidden_tiles, 2 * slots, tile_i16),
++        (2, num_experts, hidden_tiles, 2 * slots, w13_tile_i16),
+         dtype=torch.int16,
+         device=device,
+     )
+     w2 = alloc(
+-        (num_experts, 2 * slots, hidden_tiles, tile_i16),
++        (num_experts, 2 * slots, hidden_tiles, w2_tile_i16),
+         dtype=torch.int16,
+         device=device,
+     )
+-    bundles = codes.unflatten(1, (num_experts, 3 * section))
+-    for first in range(0, num_experts, batch_size):
+-        count = min(batch_size, num_experts - first)
+-        chunk = (
+-            bundles[:, first : first + count]
+-            .contiguous()
+-            .to(device=device)
+-            .view(torch.int16)
+-            .reshape(slots, count, 3, 2, hidden_tiles, tile_i16)
+-        )
+-        for matrix in range(2):
+-            w13[matrix, first : first + count].copy_(
+-                chunk[:, :, matrix]
+-                .permute(1, 3, 0, 2, 4)
+-                .reshape(count, hidden_tiles, 2 * slots, tile_i16)
+-            )
+-        w2[first : first + count].copy_(
+-            chunk[:, :, 2]
+-            .permute(1, 0, 2, 3, 4)
+-            .reshape(count, 2 * slots, hidden_tiles, tile_i16)
+-        )
+-        # Do not retain the previous staging allocation during the next H2D copy.
+-        del chunk
++    bundles = codes.unflatten(1, (num_experts, expert_bundle))
++    if resolved_fc2_bits == bits:
++        for first in range(0, num_experts, batch_size):
++            count = min(batch_size, num_experts - first)
++            chunk = (
++                bundles[:, first : first + count]
++                .contiguous()
++                .to(device=device)
++                .view(torch.int16)
++                .reshape(slots, count, 3, 2, hidden_tiles, w13_tile_i16)
++            )
++            for matrix in range(2):
++                w13[matrix, first : first + count].copy_(
++                    chunk[:, :, matrix]
++                    .permute(1, 3, 0, 2, 4)
++                    .reshape(count, hidden_tiles, 2 * slots, w13_tile_i16)
++                )
++            w2[first : first + count].copy_(
++                chunk[:, :, 2]
++                .permute(1, 0, 2, 3, 4)
++                .reshape(count, 2 * slots, hidden_tiles, w2_tile_i16)
++            )
++            # Do not retain the previous staging allocation during the next H2D copy.
++            del chunk
++    else:
++        for first in range(0, num_experts, batch_size):
++            count = min(batch_size, num_experts - first)
++            chunk_u8 = bundles[:, first : first + count].contiguous().to(device=device)
++            w13_chunk = (
++                chunk_u8[:, :, : 2 * section_w13]
++                .contiguous()
++                .view(torch.int16)
++                .reshape(slots, count, 2, 2, hidden_tiles, w13_tile_i16)
++            )
++            for matrix in range(2):
++                w13[matrix, first : first + count].copy_(
++                    w13_chunk[:, :, matrix]
++                    .permute(1, 3, 0, 2, 4)
++                    .reshape(count, hidden_tiles, 2 * slots, w13_tile_i16)
++                )
++            del w13_chunk
++            w2_chunk = (
++                chunk_u8[:, :, 2 * section_w13 :]
++                .contiguous()
++                .view(torch.int16)
++                .reshape(slots, count, 2, hidden_tiles, w2_tile_i16)
++            )
++            w2[first : first + count].copy_(
++                w2_chunk.permute(1, 0, 2, 3, 4).reshape(
++                    count, 2 * slots, hidden_tiles, w2_tile_i16
++                )
++            )
++            del w2_chunk, chunk_u8
+     return w13, w2
+ 
+ 

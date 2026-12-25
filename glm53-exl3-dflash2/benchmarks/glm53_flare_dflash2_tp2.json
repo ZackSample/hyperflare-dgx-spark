@@ -1,0 +1,388 @@
+[
+  {
+    "name": "glm53-flare-dflash2-tp2-t0",
+    "url": "http://127.0.0.1:8888",
+    "model": "GLM-5.3-Flash",
+    "backend": "flare",
+    "single_stream": {
+      "runs": [
+        {
+          "prompt_id": "code_kernel",
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.2506501219468191,
+          "e2e_s": 5.603608872974291,
+          "decode_s": 5.351570290047675,
+          "prompt_tokens": 53,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 47.64956567499897,
+          "e2e_tok_s": 45.684844499883866,
+          "sample_text": "The user wants a concise Python function implementing a 128-point orthonormal Walsh-Hadamard transform using NumPy, plus"
+        },
+        {
+          "prompt_id": "systems_reasoning",
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.26251863298239186,
+          "e2e_s": 5.813418515957892,
+          "decode_s": 5.548350146971643,
+          "prompt_tokens": 70,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 45.959608396233264,
+          "e2e_tok_s": 44.03605198856361,
+          "sample_text": "The user is asking about a fairly technical comparison: tensor parallelism TP=2 over 200 Gbps RoCE RDMA versus single-no"
+        },
+        {
+          "prompt_id": "math_structured",
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.28517231496516615,
+          "e2e_s": 4.770616224966943,
+          "decode_s": 4.482932863000315,
+          "prompt_tokens": 85,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 56.88240439749412,
+          "e2e_tok_s": 53.66183065831792,
+          "sample_text": "We need answer user asks derive exact memory bandwidth bound for decoding 1 token of an MoE layer with hidden_size=4096,"
+        }
+      ],
+      "success_count": 3,
+      "total_count": 3,
+      "mean_ttft_ms": 266.1136899647924,
+      "p50_ttft_ms": 262.51863298239186,
+      "mean_decode_tok_s": 50.16385948957545,
+      "mean_e2e_tok_s": 47.79424238225513,
+      "metrics_delta": {
+        "backend": "flare",
+        "deltas": {
+          "prefill_tokens": 208.0,
+          "generated_tokens": 768.0,
+          "cache_lookups": 3.0,
+          "cache_hits": 0.0,
+          "cache_lookup_tokens": 208.0,
+          "cache_reused_tokens": 0.0,
+          "host_cache_hits": 0.0,
+          "host_cache_reused_tokens": 0.0,
+          "draft_accepted_tokens": 518.0,
+          "draft_proposed_tokens": 1317.0,
+          "draft_rounds": 246.0,
+          "requests_completed": 3.0,
+          "requests_failed": 0.0
+        },
+        "gauges": {
+          "kv_cache_usage_ratio": 0.0
+        },
+        "derived": {
+          "draft_accept_rate": 0.3933181473044799,
+          "mean_accepted_per_round": 2.105691056910569,
+          "prefix_cache_reuse_ratio": 0.0
+        }
+      }
+    },
+    "prefix_cache": {
+      "target_prefix_tokens": 2048,
+      "turns": [
+        {
+          "turn": "turn1_cold",
+          "ok": true,
+          "error": null,
+          "ttft_s": 1.9755365430028178,
+          "e2e_s": 3.168763748020865,
+          "decode_s": 1.1903145220130682,
+          "prompt_tokens": 3581,
+          "completion_tokens": 96,
+          "chunk_tokens": 96,
+          "reasoning_chunks": 96,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 79.81083843229547,
+          "e2e_tok_s": 30.295726546341402,
+          "sample_text": "The user wants a summary of Sections 0001 to 0003 in two sentences. Let me look at those sections:  [Section 0001] Node-",
+          "metrics_delta": {
+            "backend": "flare",
+            "deltas": {
+              "prefill_tokens": 3581.0,
+              "generated_tokens": 96.0,
+              "cache_lookups": 1.0,
+              "cache_hits": 0.0,
+              "cache_lookup_tokens": 3581.0,
+              "cache_reused_tokens": 0.0,
+              "host_cache_hits": 0.0,
+              "host_cache_reused_tokens": 0.0,
+              "draft_accepted_tokens": 76.0,
+              "draft_proposed_tokens": 95.0,
+              "draft_rounds": 18.0,
+              "requests_completed": 1.0,
+              "requests_failed": 0.0
+            },
+            "gauges": {
+              "kv_cache_usage_ratio": 0.0
+            },
+            "derived": {
+              "draft_accept_rate": 0.8,
+              "mean_accepted_per_round": 4.222222222222222,
+              "prefix_cache_reuse_ratio": 0.0
+            }
+          }
+        },
+        {
+          "turn": "turn2_warm",
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.23739790299441665,
+          "e2e_s": 1.8187232760246843,
+          "decode_s": 1.5789870630251244,
+          "prompt_tokens": 3635,
+          "completion_tokens": 96,
+          "chunk_tokens": 96,
+          "reasoning_chunks": 96,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 60.16515411975126,
+          "e2e_tok_s": 52.78428074546568,
+          "sample_text": "The user is asking me to summarize Sections 0004 to 0006 in two sentences, similar to how the previous summary was done ",
+          "metrics_delta": {
+            "backend": "flare",
+            "deltas": {
+              "prefill_tokens": 54.0,
+              "generated_tokens": 96.0,
+              "cache_lookups": 1.0,
+              "cache_hits": 1.0,
+              "cache_lookup_tokens": 3635.0,
+              "cache_reused_tokens": 3581.0,
+              "host_cache_hits": 0.0,
+              "host_cache_reused_tokens": 0.0,
+              "draft_accepted_tokens": 72.0,
+              "draft_proposed_tokens": 159.0,
+              "draft_rounds": 23.0,
+              "requests_completed": 1.0,
+              "requests_failed": 0.0
+            },
+            "gauges": {
+              "kv_cache_usage_ratio": 0.0
+            },
+            "derived": {
+              "draft_accept_rate": 0.4528301886792453,
+              "mean_accepted_per_round": 3.130434782608696,
+              "prefix_cache_reuse_ratio": 0.9851444291609354
+            }
+          }
+        },
+        {
+          "turn": "turn3_warm",
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.24039591499604285,
+          "e2e_s": 1.3477168650133535,
+          "decode_s": 1.1049090879969299,
+          "prompt_tokens": 3693,
+          "completion_tokens": 96,
+          "chunk_tokens": 95,
+          "reasoning_chunks": 72,
+          "content_chunks": 23,
+          "finish_reason": "length",
+          "decode_tok_s": 85.97992453136919,
+          "e2e_tok_s": 71.23157874784687,
+          "sample_text": "The user is asking for the exact CRC32C hex values from Sections 0001 and 0002. Looking at the reference document:  Sect",
+          "metrics_delta": {
+            "backend": "flare",
+            "deltas": {
+              "prefill_tokens": 58.0,
+              "generated_tokens": 96.0,
+              "cache_lookups": 1.0,
+              "cache_hits": 1.0,
+              "cache_lookup_tokens": 3693.0,
+              "cache_reused_tokens": 3635.0,
+              "host_cache_hits": 0.0,
+              "host_cache_reused_tokens": 0.0,
+              "draft_accepted_tokens": 79.0,
+              "draft_proposed_tokens": 110.0,
+              "draft_rounds": 16.0,
+              "requests_completed": 1.0,
+              "requests_failed": 0.0
+            },
+            "gauges": {
+              "kv_cache_usage_ratio": 0.0
+            },
+            "derived": {
+              "draft_accept_rate": 0.7181818181818181,
+              "mean_accepted_per_round": 4.9375,
+              "prefix_cache_reuse_ratio": 0.9842946114270241
+            }
+          }
+        }
+      ],
+      "cold_ttft_ms": 1975.5365430028178,
+      "warm_ttft_ms": 238.89690899522975,
+      "ttft_speedup": 8.269410229339824,
+      "metrics_delta": {
+        "backend": "flare",
+        "deltas": {
+          "prefill_tokens": 3693.0,
+          "generated_tokens": 288.0,
+          "cache_lookups": 3.0,
+          "cache_hits": 2.0,
+          "cache_lookup_tokens": 10909.0,
+          "cache_reused_tokens": 7216.0,
+          "host_cache_hits": 0.0,
+          "host_cache_reused_tokens": 0.0,
+          "draft_accepted_tokens": 227.0,
+          "draft_proposed_tokens": 364.0,
+          "draft_rounds": 57.0,
+          "requests_completed": 3.0,
+          "requests_failed": 0.0
+        },
+        "gauges": {
+          "kv_cache_usage_ratio": 0.0
+        },
+        "derived": {
+          "draft_accept_rate": 0.6236263736263736,
+          "mean_accepted_per_round": 3.982456140350877,
+          "prefix_cache_reuse_ratio": 0.6614721789348245
+        }
+      }
+    },
+    "concurrent": {
+      "concurrency": 4,
+      "wall_s": 12.574329300026875,
+      "success_count": 4,
+      "total_completion_tokens": 1024,
+      "aggregate_tok_s": 81.43575498677384,
+      "mean_lane_decode_tok_s": 21.916806007887374,
+      "p50_ttft_ms": 660.094144026516,
+      "p95_ttft_ms": 1118.8806400576138,
+      "p50_e2e_s": 12.42991244548466,
+      "p95_e2e_s": 12.561214590334567,
+      "lanes": [
+        {
+          "ok": true,
+          "error": null,
+          "ttft_s": 1.1700897409464233,
+          "e2e_s": 12.488944089971483,
+          "decode_s": 11.265848193026613,
+          "prompt_tokens": 55,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 22.634780411637454,
+          "e2e_tok_s": 20.498130038516695,
+          "sample_text": "The user is asking for a technical checklist of 6 steps for debugging CUDA warp-level MMA numerical drift when dequantiz"
+        },
+        {
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.2480123529676348,
+          "e2e_s": 12.370880800997838,
+          "decode_s": 12.05086105800001,
+          "prompt_tokens": 55,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 21.160313671587584,
+          "e2e_tok_s": 20.69375690527638,
+          "sample_text": "The user is asking for a technical checklist of 7 steps for debugging CUDA warp-level MMA numerical drift when dequantiz"
+        },
+        {
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.49149255303200334,
+          "e2e_s": 12.573968208045699,
+          "decode_s": 12.080016847990919,
+          "prompt_tokens": 55,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 21.109242082092806,
+          "e2e_tok_s": 20.359523402977384,
+          "sample_text": "The user is asking for a detailed technical checklist of 8 steps for debugging CUDA warp-level MMA numerical drift when "
+        },
+        {
+          "ok": true,
+          "error": null,
+          "ttft_s": 0.8286957350210287,
+          "e2e_s": 12.100536943995394,
+          "decode_s": 11.202445028000511,
+          "prompt_tokens": 55,
+          "completion_tokens": 256,
+          "chunk_tokens": 256,
+          "reasoning_chunks": 256,
+          "content_chunks": 0,
+          "finish_reason": "length",
+          "decode_tok_s": 22.762887866231658,
+          "e2e_tok_s": 21.15608598071625,
+          "sample_text": "The user is asking for a detailed technical checklist of 9 steps for debugging CUDA warp-level MMA numerical drift when "
+        }
+      ],
+      "metrics_delta": {
+        "backend": "flare",
+        "deltas": {
+          "prefill_tokens": 220.0,
+          "generated_tokens": 1024.0,
+          "cache_lookups": 4.0,
+          "cache_hits": 0.0,
+          "cache_lookup_tokens": 220.0,
+          "cache_reused_tokens": 0.0,
+          "host_cache_hits": 0.0,
+          "host_cache_reused_tokens": 0.0,
+          "draft_accepted_tokens": 489.0,
+          "draft_proposed_tokens": 1083.0,
+          "draft_rounds": 524.0,
+          "requests_completed": 4.0,
+          "requests_failed": 0.0
+        },
+        "gauges": {
+          "kv_cache_usage_ratio": 0.0
+        },
+        "derived": {
+          "draft_accept_rate": 0.4515235457063712,
+          "mean_accepted_per_round": 0.933206106870229,
+          "prefix_cache_reuse_ratio": 0.0
+        }
+      }
+    },
+    "metrics_total": {
+      "backend": "flare",
+      "deltas": {
+        "prefill_tokens": 4121.0,
+        "generated_tokens": 2080.0,
+        "cache_lookups": 10.0,
+        "cache_hits": 2.0,
+        "cache_lookup_tokens": 11337.0,
+        "cache_reused_tokens": 7216.0,
+        "host_cache_hits": 0.0,
+        "host_cache_reused_tokens": 0.0,
+        "draft_accepted_tokens": 1234.0,
+        "draft_proposed_tokens": 2764.0,
+        "draft_rounds": 827.0,
+        "requests_completed": 10.0,
+        "requests_failed": 0.0
+      },
+      "gauges": {
+        "kv_cache_usage_ratio": 0.0
+      },
+      "derived": {
+        "draft_accept_rate": 0.44645441389290885,
+        "mean_accepted_per_round": 1.4921402660217655,
+        "prefix_cache_reuse_ratio": 0.6364999558966217
+      }
+    }
+  }
+]
