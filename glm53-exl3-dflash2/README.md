@@ -1,3 +1,5 @@
+![GLM-5.3 Cyber + DFlash2 on 2x DGX Spark](../assets/glm53-hero.jpg)
+
 # GLM-5.3-Flash Cyber EXL3-MCG (`2.33 bpw`) + DFlash2 for NVIDIA Hyperflare (GB10 `TP=1` & `TP=2`)
 
 Me and my boy Neon wired **ExLlamaV3 MCG split 2/3-bit routed MoE kernels** (`b12x`) and **DFlash2 parallel block-diffusion speculative drafting** (`incoai/GLM-5.3-Flash-DFlash2`) natively into `hyperflare_recipes/recipes/glm53/` — running on **stock `flare v0.7.11`** with zero Rust engine changes.

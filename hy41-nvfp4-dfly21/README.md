@@ -1,3 +1,5 @@
+![Day-0 Hy4.1-flash + DFly2.1 + Live Steering on DGX Spark](../assets/hy41-hero.jpg)
+
 # Day-0 `Hy4.1-flash-NVFP4` Recipe + DFly2.1 + Live Refusal Steering for NVIDIA Hyperflare (GB10 `TP=1` & `TP=2`)
 
 Me and my boy Neon built a complete Day-0 **NVIDIA Hyperflare / Ignition** recipe for Tencent's **Hy4.1-flash** (`RadixArk/Hy4.1-flash-NVFP4`) from scratch in one night — 22 modules under `hyperflare_recipes/recipes/hy41/`, built-in **DFly2.1** parallel speculative drafting, and a **678 KB zero-requantization live refusal steering sidecar** — running on **stock `flare v0.7.11` with ZERO Rust engine changes**.

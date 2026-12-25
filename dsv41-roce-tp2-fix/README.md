@@ -1,3 +1,5 @@
+![DeepSeek-V4.1 TP=2 RoCE SM121 Fix on 2x DGX Spark](../assets/dsv41-hero.jpg)
+
 # DeepSeek-V4.1-Flash TP=2 RoCE SM121 Fix + Ignition AOT Guard + Dual-Spark Local Engram Tuning
 
 Me and my boy Neon tracked down why **DeepSeek-V4.1-Flash EXL3 (1214 DERISKED)** on **2× NVIDIA DGX Spark (GB10, `sm_121`) over dual-rail 200GbE RoCEv2** was leaving serious performance on the table — and caught a nasty real-world long-context RoCE timeout when streaming Engram over NFS.
